@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>PACNEON</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #050510;
+      --pacman: #FFE600;
+      --pellet: #00e5ff;
+      --ghost-red: #FF1744;
+      --ghost-pink: #F50057;
+      --ghost-cyan: #00E5FF;
+      --ghost-orange: #FF9100;
+      --ghost-scared: #1a237e;
+      --wall: #12122a;
+      --wall-glow: #3d3d8a;
+      --text: #e0e0ff;
+      --accent: #7c4dff;
+    }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: var(--bg);
+      overflow: hidden;
+      font-family: 'Press Start 2P', 'Courier New', monospace;
+      color: var(--text);
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100dvh;
+    }
+
+    #scanlines {
+      position: fixed; inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent 0px, transparent 2px,
+        rgba(0,0,0,0.07) 2px, rgba(0,0,0,0.07) 4px
+      );
+      pointer-events: none;
+      z-index: 100;
+    }
+
+    #crt-glow {
+      position: fixed; inset: 0;
+      background: radial-gradient(ellipse at center, rgba(80,0,180,0.06) 0%, transparent 70%);
+      pointer-events: none;
+      z-index: 99;
+    }
+
+    #game-wrap {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    #hud {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 0 4px;
+      font-size: clamp(7px, 1.8vw, 11px);
+    }
+
+    #hud .label { color: var(--accent); font-size: 0.75em; }
+
+    #score-display {
+      color: var(--pacman);
+      text-shadow: 0 0 10px var(--pacman);
+    }
+
+    #lives-display { display: flex; gap: 6px; }
+
+    .life-icon {
+      width: clamp(11px, 2vw, 16px);
+      height: clamp(11px, 2vw, 16px);
+      border-radius: 50%;
+      background: var(--pacman);
+      box-shadow: 0 0 5px var(--pacman);
+      clip-path: polygon(100% 50%, 0 0, 0 100%);
+    }
+
+    .life-icon.dead {
+      background: #222;
+      box-shadow: none;
+      clip-path: none;
+      border-radius: 50%;
+    }
+
+    #canvas {
+      display: block;
+      cursor: crosshair;
+      border: 2px solid var(--wall-glow);
+      border-radius: 3px;
+      box-shadow:
+        0 0 0 1px rgba(61,61,138,0.3),
+        0 0 30px rgba(80,0,200,0.2),
+        0 0 60px rgba(80,0,200,0.08),
+        inset 0 0 30px rgba(0,0,20,0.5);
+      touch-action: none;
+    }
+
+
+
+    #start-btn {
+      padding: 12px 28px;
+      background: transparent;
+      border: 2px solid var(--pacman);
+      color: var(--pacman);
+      font-family: 'Press Start 2P', monospace;
+      font-size: clamp(8px, 1.8vw, 11px);
+      cursor: pointer;
+      letter-spacing: 0.1em;
+      border-radius: 2px;
+      box-shadow: 0 0 14px rgba(255,230,0,0.25), inset 0 0 14px rgba(255,230,0,0.04);
+      transition: box-shadow 0.2s, transform 0.1s;
+      text-transform: uppercase;
+    }
+
+    #start-btn:hover {
+      box-shadow: 0 0 28px rgba(255,230,0,0.55), inset 0 0 18px rgba(255,230,0,0.08);
+      transform: scale(1.03);
+    }
+
+    #start-btn:active { transform: scale(0.97); }
+
+    @keyframes pulse-glow {
+      0%, 100% { text-shadow: 0 0 18px var(--pacman), 0 0 36px rgba(255,230,0,0.4); }
+      50% { text-shadow: 0 0 28px var(--pacman), 0 0 56px rgba(255,230,0,0.7), 0 0 80px rgba(255,230,0,0.25); }
+    }
+
+    @keyframes float-up {
+      0%   { transform: translateY(0);    opacity: 1; }
+      100% { transform: translateY(-36px); opacity: 0; }
+    }
+
+    .float-score {
+      position: absolute;
+      font-size: 9px;
+      color: var(--pacman);
+      text-shadow: 0 0 8px var(--pacman);
+      pointer-events: none;
+      animation: float-up 0.75s ease-out forwards;
+      z-index: 20;
+      white-space: nowrap;
+    }
+
+    #level-bar {
+      font-size: clamp(6px, 1.4vw, 9px);
+      color: var(--accent);
+      letter-spacing: 0.08em;
+    }
+  </style>
+</head>
+<body>
+<div id="scanlines"></div>
+<div id="crt-glow"></div>
+
+<div id="game-wrap">
+  <div id="hud">
+    <div id="score-display">SCORE <span id="score-val">0</span></div>
+    <div id="lives-display"></div>
+    <div id="level-bar">LEVEL <span id="level-val">1</span></div>
+  </div>
+
+  <canvas id="canvas"></canvas>
+</div>
+
+<script>
+'use strict';
+
+// ─── Constants ────────────────────────────────────────────────────────────────
+const CELL  = 28;
+const COLS  = 21;
+const ROWS  = 21;
+const PAC_RATIO = 0.42;   // pacman radius as fraction of CELL
+const CANVAS_W  = COLS * CELL;  // 588
+const CANVAS_H  = ROWS * CELL;  // 588
+
+// ─── DOM ─────────────────────────────────────────────────────────────────────
+const canvas   = document.getElementById('canvas');
+const ctx      = canvas.getContext('2d');
+const scoreEl  = document.getElementById('score-val');
+const levelEl  = document.getElementById('level-val');
+const livesEl  = document.getElementById('lives-display');
+
+canvas.width  = CANVAS_W;
+canvas.height = CANVAS_H;
+
+function resizeCanvas() {
+  const maxW = Math.min(window.innerWidth  - 24, CANVAS_W);
+  const maxH = Math.min(window.innerHeight - 100, CANVAS_H);
+  const scale = Math.min(maxW / CANVAS_W, maxH / CANVAS_H);
+  canvas.style.width  = (CANVAS_W * scale) + 'px';
+  canvas.style.height = (CANVAS_H * scale) + 'px';
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+// ─── Map ─────────────────────────────────────────────────────────────────────
+// 0=empty  1=wall  2=dot  3=power-pellet  4=ghost-house-door
+// Tunnel: row 9 (0-indexed) cols 0 and COLS-1
+const MAP_TEMPLATE = [
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+  [1,2,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,2,1],
+  [1,2,1,1,2,1,1,1,1,2,1,2,1,1,1,1,2,1,1,2,1],
+  [1,3,1,1,2,1,1,1,1,2,1,2,1,1,1,1,2,1,1,3,1],
+  [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+  [1,2,1,1,2,1,2,1,1,1,1,1,1,1,2,1,2,1,1,2,1],
+  [1,2,2,2,2,1,2,2,2,1,1,1,2,2,2,1,2,2,2,2,1],
+  [1,1,1,1,2,1,1,1,0,1,1,1,0,1,1,1,2,1,1,1,1],
+  [0,0,0,1,2,1,0,0,0,0,0,0,0,0,0,1,2,1,0,0,0],
+  [1,1,1,1,2,1,0,1,1,1,4,1,1,1,0,1,2,1,1,1,1],
+  [0,0,0,0,2,0,0,1,4,4,4,4,4,1,0,0,2,0,0,0,0],
+  [1,1,1,1,2,1,0,1,1,1,1,1,1,1,0,1,2,1,1,1,1],
+  [0,0,0,1,2,1,0,0,0,0,0,0,0,0,0,1,2,1,0,0,0],
+  [1,1,1,1,2,1,0,1,1,1,1,1,1,1,0,1,2,1,1,1,1],
+  [1,2,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,2,1],
+  [1,2,1,1,2,1,1,1,1,2,1,2,1,1,1,1,2,1,1,2,1],
+  [1,3,2,1,2,2,2,2,2,2,0,2,2,2,2,2,2,1,2,3,1],
+  [1,1,2,1,2,1,2,1,1,1,1,1,1,1,2,1,2,1,2,1,1],
+  [1,2,2,2,2,1,2,2,2,2,1,2,2,2,2,1,2,2,2,2,1],
+  [1,2,1,1,1,1,1,1,1,2,1,2,1,1,1,1,1,1,1,2,1],
+  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+];
+
+// ─── Game State ───────────────────────────────────────────────────────────────
+let map, dotsRemaining;
+let pacman, ghosts, score, lives, level, highScore = 0;
+let gameState      = 'playing';
+let lastTime       = 0;
+let scaredTimer    = 0;
+let ghostReleaseT  = 3;   // seconds until second ghost releases
+let animFrameId    = null;
+let pendingRespawn = false;
+let pendingGameover = false;
+
+// ─── Pacman ──────────────────────────────────────────────────────────────────
+class Pacman {
+  constructor() { this.reset(); }
+
+  reset() {
+    this.col      = 10;
+    this.row      = 16;
+    this.px       = this.col * CELL + CELL / 2;
+    this.py       = this.row * CELL + CELL / 2;
+    this.dir      = 2;      // 0=right 1=down 2=left 3=up
+    this.nextDir  = 2;
+    this.speed    = 2.5;
+    this.mouth    = 0.05;
+    this.mouthDir = 1;
+    this.deathAnim = 0;
+    this.tx       = undefined;  // undefined = no target, first atCentre will set it
+    this.ty       = undefined;
+  }
+
+  /** Derived grid position from current pixel position */
+  get grid() {
+    return {
+      col: Math.round((this.px - CELL / 2) / CELL),
+      row: Math.round((this.py - CELL / 2) / CELL)
+    };
+  }
+
+  /** Can pacman move in `dir` from current cell?  dir:0-3 */
+  canGo(dir) {
+    const dirs = [[1,0],[0,1],[-1,0],[0,-1]];
+    // Use this.col/row (snapped grid pos) — NOT this.grid (pixel-derived)
+    const [dc, dr] = dirs[dir];
+    const nc = this.col + dc, nr = this.row + dr;
+    if (nr < 0 || nr >= ROWS) return false;
+    if (nc < 0 || nc >= COLS) return nr === 9;   // tunnel at row 9
+    return map[nr][nc] !== 1;
+  }
+
+  /** Try to change to `dir`; returns true if valid. */
+  tryDir(dir) { return this.canGo(dir); }
+
+  update(dt) {
+    if (this.deathAnim > 0) return;
+
+    // Mouth animation
+    this.mouth += 9 * dt * this.mouthDir;
+    if (this.mouth >= Math.PI / 2) { this.mouth = Math.PI / 2; this.mouthDir = -1; }
+    if (this.mouth <= 0.04)        { this.mouth = 0.04;         this.mouthDir =  1; }
+
+    const dirs  = [[1,0],[0,1],[-1,0],[0,-1]];
+    // 增大 SNAP 值，让转弯窗口更大，玩家有更多时间预输入方向
+    const SNAP  = CELL * 0.4;  // 约 11px，足够宽松的转弯判定
+    const cx    = this.col * CELL + CELL / 2;
+    const cy    = this.row * CELL + CELL / 2;
+
+    // ── Need a target → snap to grid center, then set new target ───────────
+    // KEY FIX: use !this.tx instead of atCentre.
+    // Previous code used "atCentre = |px-cx| < SNAP" which is true EVERY frame
+    // → px/col/row reset every frame → tx never set → character never moves.
+    if (!this.tx) {
+      this.px = cx; this.py = cy;
+      this.col = Math.round((this.px - CELL / 2) / CELL);
+      this.row = Math.round((this.py - CELL / 2) / CELL);
+
+      // Apply queued direction (only if different from current)
+      if (this.nextDir !== undefined && this.nextDir !== this.dir) {
+        if (this.tryDir(this.nextDir)) { this.dir = this.nextDir; }
+        this.nextDir = undefined;       // always consume after attempting
+      }
+
+      // Set target for next cell in current direction
+      const [dc, dr] = dirs[this.dir];
+      const nc = this.col + dc, nr = this.row + dr;
+      let blocked = false;
+      if (nc < 0 || nc >= COLS) { if (nr !== 9) blocked = true; }
+      else if (nr < 0 || nr >= ROWS || map[nr][nc] === 1) { blocked = true; }
+      if (!blocked) { this.tx = nc * CELL + CELL / 2; this.ty = nr * CELL + CELL / 2; }
+      // If blocked: leave tx undefined and character waits
+    }
+
+    // ── Mid-cell turn: queue nextDir while moving toward current target ──────
+    if (this.nextDir !== undefined && this.nextDir !== this.dir && this.tx !== undefined) {
+      const distToCentre = Math.sqrt((this.px - cx) ** 2 + (this.py - cy) ** 2);
+      if (distToCentre < SNAP && this.tryDir(this.nextDir)) {
+        this.dir = this.nextDir; this.nextDir = undefined;
+        const [dc, dr] = dirs[this.dir];
+        const nc = this.col + dc, nr = this.row + dr;
+        let blocked = false;
+        if (nc < 0 || nc >= COLS) { if (nr !== 9) blocked = true; }
+        else if (nr < 0 || nr >= ROWS || map[nr][nc] === 1) { blocked = true; }
+        if (!blocked) { this.tx = nc * CELL + CELL / 2; this.ty = nr * CELL + CELL / 2; }
+      }
+    }
+
+    // ── Move toward current target ──────────────────────────────────────────
+    if (this.tx !== undefined) {
+      const spd  = this.speed * CELL * dt;
+      const dx   = this.tx - this.px;
+      const dy   = this.ty - this.py;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist <= spd) {
+        this.px = this.tx; this.py = this.ty;
+        this.col = Math.round((this.px - CELL / 2) / CELL);
+        this.row = Math.round((this.py - CELL / 2) / CELL);
+        this.tx = this.ty = undefined;  // ← reached target; !this.tx → next snap
+      } else {
+        this.px += (dx / dist) * spd;
+        this.py += (dy / dist) * spd;
+      }
+      // Tunnel wrap
+      if (this.px < -CELL / 2) this.px += CANVAS_W + CELL;
+      if (this.px > CANVAS_W + CELL / 2) this.px -= CANVAS_W + CELL;
+    }
+  }
+
+  /** Called from click/touch: buffer nextDir (validated on next snap). */
+  moveToward(targetCol, targetRow) {
+    const { col, row } = this.grid;
+    const dirs = [[1,0],[0,1],[-1,0],[0,-1]];
+    let best = null, bestDist = Infinity;
+    for (let d = 0; d < 4; d++) {
+      if (!this.canGo(d)) continue;
+      const [dc, dr] = dirs[d];
+      const dist = Math.abs(col + dc - targetCol) + Math.abs(row + dr - targetRow);
+      if (dist < bestDist) { bestDist = dist; best = d; }
+    }
+    if (best !== null) this.nextDir = best;
+  }
+
+  draw() {
+    const r = CELL * PAC_RATIO;
+    ctx.save();
+    ctx.translate(this.px, this.py);
+
+    if (this.deathAnim > 0 && this.deathAnim < 1) {
+      const scale = Math.max(0, 1 - this.deathAnim * 1.4);
+      ctx.scale(scale, scale);
+      ctx.rotate(this.deathAnim * Math.PI * 3);
+      ctx.fillStyle = '#FFE600';
+      ctx.shadowColor = '#FFE600';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    const angle = [0, Math.PI / 2, Math.PI, -Math.PI / 2][this.dir];
+    ctx.rotate(angle);
+    ctx.fillStyle = '#FFE600';
+    ctx.shadowColor = '#FFE600';
+    ctx.shadowBlur = 10;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, this.mouth, Math.PI * 2 - this.mouth);
+    ctx.lineTo(0, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+// ─── Ghost ────────────────────────────────────────────────────────────────────
+const GHOST_COLORS = ['#FF1744', '#F50057', '#00E5FF', '#FF9100'];
+const GHOST_NAMES  = ['RED', 'PINK', 'CYAN', 'ORANGE'];
+
+class Ghost {
+  constructor(id) {
+    this.id    = id;
+    this.color = GHOST_COLORS[id];
+    this.name  = GHOST_NAMES[id];
+    this.reset();
+  }
+
+  reset() {
+    // 修复：出生点必须是非墙壁的可通行格子
+    // 检查 MAP_TEMPLATE 找到有效的出生位置
+    const starts = [
+      { col: 1,  row: 1,  dir: 0, speed: 1.5 },  // RED    — 左上角通道，向右
+      { col: 19, row: 1,  dir: 2, speed: 1.5 },  // PINK   — 右上角通道，向左
+      { col: 1,  row: 19, dir: 0, speed: 1.5 },  // CYAN   — 左下角通道，向右
+      { col: 19, row: 19, dir: 2, speed: 1.5 },  // ORANGE — 右下角通道，向左
+    ];
+    const s = starts[this.id];
+    this.col      = s.col;
+    this.row      = s.row;
+    this.px       = s.col * CELL + CELL / 2;
+    this.py       = s.row * CELL + CELL / 2;
+    this.dir      = s.dir;
+    this.speed    = s.speed;
+    this.scared   = false;
+    this.eaten    = false;
+    this.eatenTimer = 0;
+    this.tx       = undefined;
+    this.ty       = undefined;
+    this.released = (this.id === 0);  // RED released immediately
+    this.homeCol  = s.col;
+    this.homeRow  = s.row;
+  }
+
+  release() { this.released = true; }
+
+  /** Can ghost step into this direction from current cell? */
+  canGoDir(d) {
+    const dirs = [[1,0],[0,1],[-1,0],[0,-1]];
+    const [dc, dr] = dirs[d];
+    const nc = this.col + dc, nr = this.row + dr;
+    if (nc < 0 || nc >= COLS) {
+      // tunnel
+      if (nr === 9 && this.row === 9) return true;
+      return false;
+    }
+    if (nr < 0 || nr >= ROWS) return false;
+    if (map[nr][nc] === 1) return false;
+    // Ghost house cells (value 4 = door) — allow passage both ways.
+    // Ghosts may enter from corridor rows (7,9) and exit from inside (10).
+    return true;
+  }
+
+  update(dt) {
+    if (!this.released) return;
+
+    // 被吃后消失 30 秒
+    if (this.eaten) {
+      this.eatenTimer += dt;
+      if (this.eatenTimer < 30) return;
+      this.px = this.homeCol * CELL + CELL / 2;
+      this.py = this.homeRow * CELL + CELL / 2;
+      this.col = this.homeCol;
+      this.row = this.homeRow;
+      this.tx = undefined;
+      this.ty = undefined;
+      this.eaten = false;
+      this.eatenTimer = 0;
+      this.scared = false;
+      return;
+    }
+
+    const spd = (this.scared ? 0.5 : 1) * this.speed * CELL * dt;
+    const dirs = [[1,0],[0,1],[-1,0],[0,-1]];
+
+    // 没有目标格子 → 在当前格子中心选方向，设置目标
+    if (this.tx === undefined) {
+      // 先对齐到格子中心
+      this.px = this.col * CELL + CELL / 2;
+      this.py = this.row * CELL + CELL / 2;
+      // 选方向
+      this.chooseDir();
+      // 设置目标格子
+      const [dc, dr] = dirs[this.dir];
+      const nc = this.col + dc, nr = this.row + dr;
+      // 检查目标是否可通行
+      let blocked = false;
+      if (nc < 0 || nc >= COLS) {
+        blocked = !(nr === 9); // 只有第9行可以穿隧道
+      } else if (nr < 0 || nr >= ROWS || map[nr][nc] === 1) {
+        blocked = true;
+      }
+      if (!blocked) {
+        this.tx = nc * CELL + CELL / 2;
+        this.ty = nr * CELL + CELL / 2;
+      }
+      // 如果被堵住，chooseDir 会在下一帧重试（不设 tx 则下帧继续选）
+    }
+
+    // 向目标格子移动
+    if (this.tx !== undefined) {
+      const dx = this.tx - this.px;
+      const dy = this.ty - this.py;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      if (dist <= spd) {
+        // 到达目标格子中心
+        this.px = this.tx;
+        this.py = this.ty;
+        this.col = Math.round((this.px - CELL / 2) / CELL);
+        this.row = Math.round((this.py - CELL / 2) / CELL);
+        this.tx = undefined;
+        this.ty = undefined;
+      } else {
+        this.px += (dx / dist) * spd;
+        this.py += (dy / dist) * spd;
+      }
+    }
+
+    // 隧道穿越
+    if (this.px < -CELL / 2)  this.px = CANVAS_W + CELL / 2;
+    if (this.px > CANVAS_W + CELL / 2) this.px = -CELL / 2;
+  }
+
+  chooseDir() {
+    const dirs = [[1,0],[0,1],[-1,0],[0,-1]];
+    const opposite = (this.dir + 2) % 4;
+    let candidates = [];
+
+    for (let d = 0; d < 4; d++) {
+      if (d === opposite) continue;
+      if (!this.canGoDir(d)) continue;
+      candidates.push(d);
+    }
+    if (candidates.length === 0) { this.dir = opposite; return; }
+
+    if (this.scared) {
+      // Prefer open corridors over dead ends
+      const open = candidates.filter(d => {
+        const [dc, dr] = dirs[d];
+        const nc = this.col + dc, nr = this.row + dr;
+        if (nc<0||nc>=COLS||nr<0||nr>=ROWS) return false;
+        if (map[nr][nc]===1) return false;
+        // Count open neighbours at destination
+        let openCnt = 0;
+        for (let dd=0; dd<4; dd++) {
+          const [ddc, ddr] = dirs[dd];
+          const nnc=nc+ddc, nnr=nr+ddr;
+          if (nnc>=0&&nnc<COLS&&nnr>=0&&nnr<ROWS&&map[nnr][nnc]!==1) openCnt++;
+        }
+        return openCnt >= 2;
+      });
+      this.dir = (open.length ? open : candidates)[Math.floor(Math.random() * (open.length || candidates.length))];
+      return;
+    }
+
+    // Chase targets
+    let tc = pacman.col, tr = pacman.row;
+    if (this.id === 1) {              // PINK – 4 cells ahead of pacman
+      const [fx, fy] = dirs[pacman.dir];
+      tc = pacman.col + fx * 4;
+      tr = pacman.row + fy * 4;
+    } else if (this.id === 2) {       // CYAN – opposite of pacman when far
+      const dist = Math.abs(this.col-pacman.col) + Math.abs(this.row-pacman.row);
+      if (dist > 8) { tc = pacman.col; tr = pacman.row; }
+      else {
+        const [fx, fy] = dirs[pacman.dir];
+        tc = pacman.col - fx * 2;
+        tr = pacman.row - fy * 2;
+      }
+    } else if (this.id === 3) {       // ORANGE – corner when far
+      const dist = Math.abs(this.col-pacman.col) + Math.abs(this.row-pacman.row);
+      if (dist > 8) { tc = 0; tr = ROWS-1; }
+    }
+
+    let best = null, bestDist = Infinity;
+    for (const d of candidates) {
+      const [dc, dr] = dirs[d];
+      const nc = this.col + dc, nr = this.row + dr;
+      const dist = (nc - tc) ** 2 + (nr - tr) ** 2;
+      if (dist < bestDist) { bestDist = dist; best = d; }
+    }
+    if (best !== null) this.dir = best;
+  }
+
+  draw() {
+    // 被吃后 30 秒内完全消失，不绘制
+    if (this.eaten && this.eatenTimer < 30) return;
+
+    const r = CELL * 0.40;
+    const x = this.px, y = this.py;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    if (this.eaten) {
+      // 复活中，绘制淡入效果
+      ctx.globalAlpha = Math.min(1, (this.eatenTimer - 30) * 2);
+    }
+
+    const sc    = this.scared;
+    const flash = sc && scaredTimer < 1.5 && Math.floor(scaredTimer * 4) % 2 === 0;
+
+    ctx.fillStyle  = sc ? (flash ? '#ffffff' : '#1a237e') : this.color;
+    ctx.shadowColor = sc ? '#7c4dff' : this.color;
+    ctx.shadowBlur  = sc ? 7 : 9;
+
+    // Body
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.08, r, Math.PI, 0, false);
+    ctx.lineTo(r, r * 0.65);
+    for (let i = 0; i < 4; i++) {
+      ctx.lineTo(r - (i + 0.5) * (r * 2 / 4), r * 0.65 + (i % 2 === 0 ? 2.5 : -2.5));
+    }
+    ctx.lineTo(-r, r * 0.65);
+    ctx.closePath();
+    ctx.fill();
+
+    // Eyes
+    ctx.shadowBlur = 0;
+    this._drawEyes(0, -r * 0.08, r);
+
+    // Scared mouth
+    if (sc && !flash) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      for (let i = -r * 0.65; i <= r * 0.65; i += 3) {
+        const ym = (Math.floor(i / 3) % 2 === 0) ? 2 : -2;
+        if (i === -r * 0.65) ctx.moveTo(i, ym);
+        else ctx.lineTo(i, ym);
+      }
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  _drawEyes(ox, oy, r) {
+    const eR = r * 0.23;
+    const eX = r * 0.33, eY = -r * 0.25;
+    const pR = eR * 0.48;
+
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.ellipse(ox-eX, oy+eY, eR, eR*1.1, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(ox+eX, oy+eY, eR, eR*1.1, 0, 0, Math.PI*2); ctx.fill();
+
+    const dx = pacman.px - (ox + CELL/2);
+    const dy = pacman.py - (oy + CELL/2);
+    const len = Math.sqrt(dx*dx + dy*dy) || 1;
+    const px2 = dx / len * eR * 0.38;
+    const py2 = dy / len * eR * 0.38;
+
+    ctx.fillStyle = this.scared ? '#fff' : '#0a0a2e';
+    ctx.beginPath(); ctx.arc(ox-eX+px2, oy+eY+py2, pR, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(ox+eX+px2, oy+eY+py2, pR, 0, Math.PI*2); ctx.fill();
+  }
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+const lerp = (a, b, t) => a + (b - a) * t;
+
+// ─── Level Init ───────────────────────────────────────────────────────────────
+function initLevel() {
+  map = MAP_TEMPLATE.map(r => [...r]);
+  dotsRemaining = 0;
+  for (let r = 0; r < ROWS; r++)
+    for (let c = 0; c < COLS; c++)
+      if (map[r][c] === 2 || map[r][c] === 3) dotsRemaining++;
+
+  pacman = new Pacman();
+  ghosts = GHOST_COLORS.map((_, i) => new Ghost(i));
+  ghosts[0].released = true;
+  ghostReleaseT = 2;
+  scaredTimer = 0;
+  pendingRespawn = false;
+}
+
+// ─── Game Flow ────────────────────────────────────────────────────────────────
+function startGame() {
+  score = 0; lives = 3; level = 1;
+  scaredTimer = 0;
+  initLevel();
+  updateHUD();
+  gameState = 'playing';
+  lastTime  = performance.now();
+  if (animFrameId) cancelAnimationFrame(animFrameId);
+  animFrameId = requestAnimationFrame(loop);
+}
+
+function nextLevel() {
+  level++;
+  levelEl.textContent = level;
+  ghosts.forEach(g => { g.speed = Math.min(g.speed + 0.6, 11); });
+  pacman.speed = Math.min(pacman.speed + 0.4, 10);
+  initLevel();
+}
+
+function loseLife() {
+  lives--;
+  updateHUD();
+  if (lives <= 0) {
+    pendingGameover = true;
+  } else {
+    pacman.deathAnim = 0.001;
+    scaredTimer = 0;
+    pendingRespawn = true;
+    setTimeout(() => {
+      pacman.reset();
+      ghosts.forEach((g, i) => { g.reset(); if (i === 0) g.released = true; });
+      ghostReleaseT = 3;
+      pendingRespawn = false;
+    }, 900);
+  }
+}
+
+function updateHUD() {
+  scoreEl.textContent = score;
+  levelEl.textContent = level;
+  livesEl.innerHTML = '';
+  for (let i = 0; i < 3; i++) {
+    const d = document.createElement('div');
+    d.className = 'life-icon' + (i >= lives ? ' dead' : '');
+    livesEl.appendChild(d);
+  }
+}
+
+function showFloat(pts, px, py) {
+  const el = document.createElement('div');
+  el.className = 'float-score';
+  el.textContent = '+' + pts;
+  el.style.left = (px - 10) + 'px';
+  el.style.top  = (py - 16) + 'px';
+  document.querySelector('#game-wrap').appendChild(el);
+  setTimeout(() => el.remove(), 760);
+}
+
+// ─── Input ────────────────────────────────────────────────────────────────────
+function handlePointer(e) {
+  if (gameState !== 'playing' || pendingRespawn) return;
+  e.preventDefault();
+  const rect = canvas.getBoundingClientRect();
+  const sx = CANVAS_W / rect.width;
+  const sy = CANVAS_H / rect.height;
+  const cx = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+  const cy2 = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+  pacman.moveToward(Math.floor(cx * sx / CELL), Math.floor(cy2 * sy / CELL));
+}
+canvas.addEventListener('click', handlePointer);
+canvas.addEventListener('touchstart', handlePointer, { passive: false });
+
+// ─── Drawing ──────────────────────────────────────────────────────────────────
+
+/** Draw all wall tiles with consistent full-cell fill + outer glow border */
+function drawMap() {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = map[r][c];
+      const x = c * CELL, y = r * CELL;
+
+      if (cell === 1) {
+        // Fill solid
+        ctx.fillStyle = '#12122a';
+        ctx.fillRect(x, y, CELL, CELL);
+
+        // Glowing outer border (only where adjacent to non-wall)
+        const above = r > 0       && map[r-1][c] !== 1;
+        const below = r < ROWS-1  && map[r+1][c] !== 1;
+        const left  = c > 0       && map[r][c-1] !== 1;
+        const right = c < COLS-1  && map[r][c+1] !== 1;
+
+        ctx.strokeStyle = '#4a4aaa';
+        ctx.lineWidth   = 1.5;
+        ctx.shadowColor = '#6a6acc';
+        ctx.shadowBlur  = 3;
+        ctx.beginPath();
+        if (above) { ctx.moveTo(x+CELL, y); ctx.lineTo(x, y); }
+        if (left)  { ctx.moveTo(x, y+CELL); ctx.lineTo(x, y); }
+        if (below) { ctx.moveTo(x, y+CELL); ctx.lineTo(x+CELL, y+CELL); }
+        if (right) { ctx.moveTo(x+CELL, y); ctx.lineTo(x+CELL, y+CELL); }
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+      } else if (cell === 2) {
+        // Small dot
+        ctx.fillStyle = '#00e5ff';
+        ctx.shadowColor = '#00e5ff';
+        ctx.shadowBlur  = 5;
+        ctx.beginPath();
+        ctx.arc(x + CELL/2, y + CELL/2, CELL * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+      } else if (cell === 3) {
+        // Power pellet (pulsing)
+        const pulse = 0.85 + 0.15 * Math.sin(Date.now() / 200);
+        ctx.fillStyle = '#ff4081';
+        ctx.shadowColor = '#ff4081';
+        ctx.shadowBlur  = 10 * pulse;
+        ctx.beginPath();
+        ctx.arc(x + CELL/2, y + CELL/2, CELL * 0.28 * pulse, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+
+      } else if (cell === 4) {
+        // Ghost house door
+        ctx.fillStyle = '#f50057';
+        ctx.shadowColor = '#f50057';
+        ctx.shadowBlur  = 5;
+        ctx.fillRect(x, y + CELL*0.35, CELL, CELL*0.12);
+        ctx.shadowBlur = 0;
+      }
+    }
+  }
+}
+
+// ─── Main Loop ────────────────────────────────────────────────────────────────
+function loop(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+  ctx.fillStyle = '#050510';
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+  drawMap();
+
+  if (gameState !== 'playing') {
+    animFrameId = requestAnimationFrame(loop);
+    return;
+  }
+
+  // ── Death animation ──
+  if (pacman.deathAnim > 0 && pacman.deathAnim < 1) {
+    pacman.deathAnim += dt * 1.2;
+    pacman.draw();
+    animFrameId = requestAnimationFrame(loop);
+    return;
+  }
+  if (pendingRespawn) {
+    animFrameId = requestAnimationFrame(loop);
+    return;
+  }
+  if (pendingGameover) {
+    gameState = 'gameover';
+  }
+
+  // ── Scared timer countdown ──
+  if (scaredTimer > 0) {
+    scaredTimer -= dt;
+    if (scaredTimer <= 0) {
+      scaredTimer = 0;
+      ghosts.forEach(g => g.scared = false);
+    }
+  }
+
+  // ── Ghost release sequencing ──
+  ghostReleaseT -= dt;
+  for (let i = 1; i < ghosts.length; i++) {
+    if (!ghosts[i].released && ghostReleaseT <= 0) {
+      ghosts[i].release();
+      ghostReleaseT = 3;
+      break;
+    }
+  }
+
+  // ── Update entities ──
+  pacman.update(dt);
+  ghosts.forEach(g => g.update(dt));
+
+  // ── Eat dots (use grid getter — row/col may be undefined mid-cell) ──
+  const { row: pr, col: pc } = pacman.grid;
+  if (pr >= 0 && pr < ROWS && pc >= 0 && pc < COLS) {
+    const eaten = map[pr][pc];
+    if (eaten === 2) {
+      map[pr][pc] = 0; score += 10; dotsRemaining--;
+      showFloat(10, pacman.px, pacman.py);
+    } else if (eaten === 3) {
+      map[pr][pc] = 0; score += 50; dotsRemaining--;
+      scaredTimer = 8 + level * 0.5;
+      ghosts.forEach(g => g.scared = true);
+      showFloat(50, pacman.px, pacman.py);
+    }
+  }
+
+  // ── Ghost collision ──
+  ghosts.forEach(g => {
+    if (!g.released || g.eaten) return;
+    const dx = pacman.px - g.px, dy = pacman.py - g.py;
+    if (dx*dx + dy*dy < (CELL * 0.75) ** 2) {
+      if (g.scared) {
+        g.eaten = true;
+        score += 200;
+        showFloat(200, g.px, g.py);
+      } else if (pacman.deathAnim === 0) {
+        pacman.deathAnim = 0.001;
+        loseLife();
+      }
+    }
+  });
+
+  // ── Game-over screen ──
+  if (gameState === 'gameover') {
+    ctx.fillStyle = 'rgba(5,5,16,0.75)';
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#FF1744';
+    ctx.shadowColor = '#FF1744';
+    ctx.shadowBlur = 20;
+    ctx.font = 'bold 36px "Press Start 2P", monospace';
+    ctx.fillText('GAME OVER', CANVAS_W/2, CANVAS_H/2 - 24);
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#FFE600';
+    ctx.font = '14px "Press Start 2P", monospace';
+    ctx.fillText('得分 ' + score, CANVAS_W/2, CANVAS_H/2 + 20);
+    ctx.fillStyle = '#aaaaff';
+    ctx.font = '9px "Press Start 2P", monospace';
+    ctx.fillText('刷新页面重新开始', CANVAS_W/2, CANVAS_H/2 + 50);
+    ctx.textAlign = 'left';
+    return;   // skip normal draw
+  }
+
+  // ── Level clear ──
+  if (dotsRemaining === 0) nextLevel();
+
+  // ── Draw ──
+  ghosts.forEach(g => { if (g.released) g.draw(); });
+  pacman.draw();
+  updateHUD();
+
+  animFrameId = requestAnimationFrame(loop);
+}
+
+// ─── Page visibility: resume properly when tab comes back ───────────────────
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && gameState === 'playing') {
+    lastTime = performance.now(); // reset dt baseline
+  }
+});
+
+// ─── Start immediately ───────────────────────────────────────────────────────
+(function drawMenuBg() {
+  ctx.fillStyle = '#050510';
+  ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  MAP_TEMPLATE.forEach((row, r) => row.forEach((cell, c) => {
+    const x = c*CELL, y = r*CELL;
+    if (cell === 1) {
+      ctx.fillStyle = '#12122a';
+      ctx.fillRect(x, y, CELL, CELL);
+    } else if (cell === 2) {
+      ctx.fillStyle = '#00e5ff'; ctx.shadowColor = '#00e5ff'; ctx.shadowBlur = 5;
+      ctx.beginPath(); ctx.arc(x+CELL/2, y+CELL/2, CELL*0.1, 0, Math.PI*2); ctx.fill();
+      ctx.shadowBlur = 0;
+    } else if (cell === 3) {
+      ctx.fillStyle = '#ff4081'; ctx.shadowColor = '#ff4081'; ctx.shadowBlur = 10;
+      ctx.beginPath(); ctx.arc(x+CELL/2, y+CELL/2, CELL*0.28, 0, Math.PI*2); ctx.fill();
+      ctx.shadowBlur = 0;
+    } else if (cell === 4) {
+      ctx.fillStyle = '#f50057';
+      ctx.fillRect(x, y+CELL*0.35, CELL, CELL*0.12);
+    }
+  }));
+})();
+
+startGame(); // begin immediately
+</script>
+</body>
+</html>
